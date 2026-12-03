@@ -2,7 +2,7 @@ import httpx
 import streamlit as st
 from google.genai import errors
 
-from tutor import analyze_attempt, coach_student
+from tutor import analyze_attempt, coach_student, read_followup_photo
 
 REQUEST_ERRORS = (errors.APIError, httpx.HTTPError, ValueError, OSError)
 
@@ -85,6 +85,18 @@ for turn in st.session_state.history:
         st.text(turn["content"])
 
 if analysis.status == "unclear":
+    with st.form("replace_unreadable"):
+        replacement = st.file_uploader("Upload a clearer photo", type=["png", "jpg", "jpeg"])
+        if st.form_submit_button("Check the new photo") and replacement:
+            if replacement.size > 12_000_000:
+                st.warning("Choose a photo under 12 MB.")
+            else:
+                try:
+                    start_attempt([(replacement.getvalue(), replacement.type)])
+                except REQUEST_ERRORS as error:
+                    show_error(error)
+                else:
+                    st.rerun()
     with st.form("clarify"):
         confirmed = st.text_area(
             "Confirm the question and your written steps",
@@ -97,26 +109,37 @@ if analysis.status == "unclear":
                 show_error(error)
             else:
                 st.rerun()
-elif st.session_state.finished:
-    st.success("Your final answer has been checked.")
 else:
-    with st.form("reply"):
-        reply = st.text_input("Your explanation or next line", key=f"reply_{len(st.session_state.history)}")
+    if st.session_state.finished:
+        st.success("Your final answer has been checked.")
+    with st.form(f"reply_{len(st.session_state.history)}"):
+        reply = st.text_input("Your explanation or next line")
+        page = st.file_uploader("Attach a photo of your new work (optional)", type=["png", "jpg", "jpeg"])
         sent = st.form_submit_button("Send", type="primary")
-    if sent and reply.strip():
+    if sent and (reply.strip() or page):
+        if page and page.size > 12_000_000:
+            st.warning("Choose a photo under 12 MB.")
+            st.stop()
         try:
             with st.spinner("Thinking about your reply…"):
+                latest_work = reply.strip()
+                if page:
+                    photo = read_followup_photo((page.getvalue(), page.type))
+                    if not photo.readable or not photo.transcription.strip():
+                        st.warning("I couldn't read the new work clearly. Try a clearer photo or type the line.")
+                        st.stop()
+                    latest_work = "\n".join(filter(None, (latest_work, "From your photo: " + photo.transcription)))
                 feedback, evidence = coach_student(
                     analysis,
                     st.session_state.history,
-                    reply.strip(),
+                    latest_work,
                     st.session_state.get("previous_evidence"),
                 )
         except REQUEST_ERRORS as error:
             show_error(error)
         else:
             st.session_state.history.extend([
-                {"role": "user", "content": reply.strip()},
+                {"role": "user", "content": latest_work},
                 {"role": "assistant", "content": feedback.message},
             ])
             st.session_state.finished = feedback.finished
