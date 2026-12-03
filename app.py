@@ -16,6 +16,8 @@ def show_error(error):
     code = getattr(error, "code", None)
     if code == 429:
         st.error("Gemini's quota or rate limit was reached. Check your Google AI Studio limits and try again later.")
+    elif code == 503:
+        st.error("Gemini is temporarily unavailable. Wait a moment, then try again.")
     elif code in (401, 403) or (code == 400 and "API_KEY_INVALID" in str(error)):
         st.error("Gemini rejected the credentials or project access. Check that .env contains an API key from Google AI Studio and that the project has access to the model.")
     elif isinstance(error, ValueError):

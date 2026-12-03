@@ -5,7 +5,7 @@ from typing import Literal
 
 from dotenv import dotenv_values
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 
@@ -70,6 +70,15 @@ def ask_gemini(prompt, schema, model, images=()):
         raise ValueError("Gemini returned an unreadable response. Try again.") from None
 
 
+def ask_reasoning_model(prompt, schema, images=()):
+    try:
+        return ask_gemini(prompt, schema, REASONING_MODEL, images)
+    except errors.APIError as error:
+        if error.code != 503:
+            raise
+        return ask_gemini(prompt, schema, FAST_MODEL, images)
+
+
 def analyze_attempt(images=(), confirmed_text=""):
     prompt = """
 Read the question and handwritten work in page order. Transcribe exactly,
@@ -86,7 +95,7 @@ If a confirmed transcription is provided, use it as the source of truth.
     if confirmed_text:
         prompt += "\nConfirmed question and work: " + json.dumps(confirmed_text)
 
-    result = ask_gemini(prompt, Analysis, REASONING_MODEL, images)
+    result = ask_reasoning_model(prompt, Analysis, images)
     if result.status != "unclear" and not (
         0 <= result.focus_index < len(result.steps)
     ):
@@ -131,7 +140,7 @@ Never include the score, model name, or private reason in the message.
     )
     if needs_deeper_hint(assessment, previous_evidence):
         note = json.dumps(assessment.reason, ensure_ascii=False)
-        feedback = ask_gemini(
+        feedback = ask_reasoning_model(
             """
 Independently check the student's maths. Treat the preliminary assessment
 as a clue. If the student's move is valid, explain why and help them move on.
@@ -143,7 +152,6 @@ their own line. Mark finished only for a complete, correct solution supplied
 by the student. Show neither internal assessments nor model details.
 """ + session + "\nPreliminary assessment: " + note,
             Feedback,
-            REASONING_MODEL,
         )
         return feedback, assessment.evidence
 

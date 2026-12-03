@@ -26,6 +26,7 @@ Upload one or two JPG or PNG photos in page order. An internet connection and av
 - Gemini 3.5 Flash-Lite drafts feedback and assesses the evidence in each reply. The internal rubric uses 2 for a valid move, 1 for partial understanding, and 0 for a misconception or a student who is stuck. It also flags uncertain judgments and whether the reply revisits the same obstacle.
 - Gemini 3.8 Flash reviews the reply if the first assessment is uncertain, the student is stuck, or a focused question leaves the same gap unresolved. It can explain an unusual valid move, give a counterexample, or break an earlier example into a smaller calculation. The student sees one tutor and one response per reply.
 - Both models use the same API key. Follow-ups send text only. Ordinary replies use one API request, and escalated replies use two.
+- If Gemini 3.8 Flash is temporarily unavailable (HTTP 503), the tutor retries that request once with Flash-Lite.
 
 The model's diagnoses can be wrong. Test it with handwritten algebra, including valid skipped steps and ambiguous notation.
 
