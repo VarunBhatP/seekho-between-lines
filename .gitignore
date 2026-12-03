@@ -5,3 +5,4 @@ __pycache__/
 !.env.example
 .streamlit/secrets.toml
 /e.txt
+/chats.sqlite3*

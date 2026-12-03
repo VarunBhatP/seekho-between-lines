@@ -30,6 +30,12 @@ Upload one or two JPG or PNG photos in page order. An internet connection and av
 
 The model's diagnoses can be wrong. Test it with handwritten algebra, including valid skipped steps and ambiguous notation.
 
+## Saved chats and scaling
+
+The sidebar reopens or deletes saved attempts. SQLite stores the transcription, messages, and tutoring state in the ignored local `chats.sqlite3` file. The app saves each reply and its feedback together. Photo files are processed for transcription and stay out of the database.
+
+The database is shared by sessions running on the same local app. For a shared deployment, add accounts and per-user access checks, move the two tables to Postgres, and apply per-user Gemini rate limits. As conversations grow, pass a summary and the most recent turns to the model. `storage.py` contains the database operations, and `tutor.py` contains the Gemini calls.
+
 ## Demo
 
 Record both sessions in a video up to five minutes and replace this note with its link.

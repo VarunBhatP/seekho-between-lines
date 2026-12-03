@@ -1,10 +1,13 @@
+import sqlite3
+
 import httpx
 import streamlit as st
 from google.genai import errors
 
-from tutor import analyze_attempt, coach_student, read_followup_photo
+import storage
+from tutor import Analysis, analyze_attempt, coach_student, read_followup_photo
 
-REQUEST_ERRORS = (errors.APIError, httpx.HTTPError, ValueError, OSError)
+REQUEST_ERRORS = (errors.APIError, httpx.HTTPError, ValueError, OSError, sqlite3.Error)
 
 
 st.set_page_config(page_title="Between the Lines", layout="centered")
@@ -20,6 +23,8 @@ def show_error(error):
         st.error("Gemini is temporarily unavailable. Wait a moment, then try again.")
     elif code in (401, 403) or (code == 400 and "API_KEY_INVALID" in str(error)):
         st.error("Gemini rejected the credentials or project access. Check that .env contains an API key from Google AI Studio and that the project has access to the model.")
+    elif isinstance(error, sqlite3.Error):
+        st.error("Could not access the local chat database. Check that this project folder is writable.")
     elif isinstance(error, ValueError):
         st.error(str(error))
     else:
@@ -29,13 +34,51 @@ def show_error(error):
 def start_attempt(images=(), confirmed_text=""):
     with st.spinner("Reading the question and checking your steps…"):
         analysis = analyze_attempt(images, confirmed_text)
-    st.session_state.analysis = analysis
-    st.session_state.history = [{"role": "assistant", "content": analysis.opening}]
-    st.session_state.finished = False
-    st.session_state.previous_evidence = None
+    st.session_state.attempt_id = storage.save_attempt(
+        analysis.question, analysis.model_dump_json(), analysis.opening,
+        st.session_state.get("attempt_id"),
+    )
 
 
-if "analysis" not in st.session_state:
+try:
+    storage.initialize()
+    saved = storage.list_attempts()
+    attempt_id = st.session_state.get("attempt_id")
+    active = storage.load_attempt(attempt_id) if attempt_id is not None else None
+except sqlite3.Error as error:
+    show_error(error)
+    st.stop()
+
+if active is None:
+    st.session_state.pop("attempt_id", None)
+
+with st.sidebar:
+    st.header("Saved chats")
+    if st.button("Start a new attempt", use_container_width=True):
+        st.session_state.pop("attempt_id", None)
+        st.rerun()
+    if not saved:
+        st.caption("Your attempts will appear here.")
+    for item in saved:
+        label = item["question"] or "Unreadable attempt"
+        label = " ".join(label.split())
+        label = label[:64] + "…" if len(label) > 64 else label
+        if st.button(f'{item["id"]} · {label}', key=f'open_{item["id"]}', use_container_width=True):
+            st.session_state.attempt_id = item["id"]
+            st.rerun()
+    if active:
+        with st.popover("Delete this chat"):
+            st.write("This removes the saved attempt and all its messages from this computer.")
+            if st.button("Delete saved chat"):
+                try:
+                    storage.delete_attempt(attempt_id)
+                except sqlite3.Error as error:
+                    show_error(error)
+                else:
+                    st.session_state.pop("attempt_id", None)
+                    st.rerun()
+
+if active is None:
     with st.form("upload", clear_on_submit=False):
         pages = st.file_uploader(
             "Question and handwritten work, in page order",
@@ -58,11 +101,8 @@ if "analysis" not in st.session_state:
                 st.rerun()
     st.stop()
 
-if st.button("Start a new attempt"):
-    del st.session_state.analysis
-    st.rerun()
-
-analysis = st.session_state.analysis
+attempt, history = active
+analysis = Analysis.model_validate_json(attempt["analysis"])
 if analysis.question:
     st.subheader("Question")
     st.text(analysis.question)
@@ -80,7 +120,7 @@ if analysis.steps:
     with st.expander("Read the full transcription"):
         st.text("\n".join(f"{index}. {step}" for index, step in enumerate(analysis.steps, 1)))
 
-for turn in st.session_state.history:
+for turn in history:
     with st.chat_message(turn["role"]):
         st.text(turn["content"])
 
@@ -110,9 +150,9 @@ if analysis.status == "unclear":
             else:
                 st.rerun()
 else:
-    if st.session_state.finished:
+    if attempt["finished"]:
         st.success("Your final answer has been checked.")
-    with st.form(f"reply_{len(st.session_state.history)}"):
+    with st.form(f"reply_{attempt_id}_{len(history)}"):
         reply = st.text_input("Your explanation or next line")
         page = st.file_uploader("Attach a photo of your new work (optional)", type=["png", "jpg", "jpeg"])
         sent = st.form_submit_button("Send", type="primary")
@@ -131,17 +171,15 @@ else:
                     latest_work = "\n".join(filter(None, (latest_work, "From your photo: " + photo.transcription)))
                 feedback, evidence = coach_student(
                     analysis,
-                    st.session_state.history,
+                    history,
                     latest_work,
-                    st.session_state.get("previous_evidence"),
+                    attempt["evidence"],
+                )
+                storage.save_reply(
+                    attempt_id, len(history), latest_work, feedback.message,
+                    feedback.finished, evidence,
                 )
         except REQUEST_ERRORS as error:
             show_error(error)
         else:
-            st.session_state.history.extend([
-                {"role": "user", "content": latest_work},
-                {"role": "assistant", "content": feedback.message},
-            ])
-            st.session_state.finished = feedback.finished
-            st.session_state.previous_evidence = evidence
             st.rerun()
