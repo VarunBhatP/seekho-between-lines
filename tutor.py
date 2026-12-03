@@ -65,7 +65,13 @@ def ask_gemini(prompt, schema, model, images=()):
     for data, mime_type in images:
         parts.append(types.Part.from_bytes(data=data, mime_type=mime_type))
 
-    with genai.Client(api_key=key) as client:
+    with genai.Client(
+        api_key=key,
+        http_options=types.HttpOptions(
+            timeout=20_000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    ) as client:
         response = client.models.generate_content(
             model=model,
             contents=parts,

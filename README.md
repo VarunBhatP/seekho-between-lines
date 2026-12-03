@@ -34,6 +34,8 @@ The model's diagnoses can be wrong. Test it with handwritten algebra, including 
 
 The sidebar reopens or deletes saved attempts. SQLite stores the transcription, messages, and tutoring state in the ignored local `chats.sqlite3` file. The app saves each reply and its feedback together. Photo files are processed for transcription and stay out of the database.
 
+Gemini work runs on a background thread. Streamlit polls while displaying progress and prevents duplicate submissions from the same session. The in-memory deque handles requests in arrival order and places a timed-out or temporarily unavailable job at the back for one retry. Individual Gemini calls have a 20-second transport timeout. A job that waits more than two minutes before starting or retrying expires. Pending jobs are cleared by an app restart. Completed chats remain in SQLite.
+
 The database is shared by sessions running on the same local app. For a shared deployment, add accounts and per-user access checks, move the two tables to Postgres, and apply per-user Gemini rate limits. As conversations grow, pass a summary and the most recent turns to the model. `storage.py` contains the database operations, and `tutor.py` contains the Gemini calls.
 
 ## Demo

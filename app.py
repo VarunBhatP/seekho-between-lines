@@ -5,6 +5,7 @@ import streamlit as st
 from google.genai import errors
 
 import storage
+from request_queue import RequestQueue
 from tutor import Analysis, analyze_attempt, coach_student, read_followup_photo
 
 REQUEST_ERRORS = (errors.APIError, httpx.HTTPError, ValueError, OSError, sqlite3.Error)
@@ -77,6 +78,8 @@ def show_error(error):
         st.error("Gemini's quota or rate limit was reached. Check your Google AI Studio limits and try again later.")
     elif code == 503:
         st.error("Gemini is temporarily unavailable. Wait a moment, then try again.")
+    elif isinstance(error, httpx.TimeoutException) or code in (408, 504):
+        st.error("Gemini took too long to respond. Please send your request again.")
     elif code in (401, 403) or (code == 400 and "API_KEY_INVALID" in str(error)):
         st.error("Gemini rejected the credentials or project access. Check that .env contains an API key from Google AI Studio and that the project has access to the model.")
     elif isinstance(error, sqlite3.Error):
@@ -87,13 +90,62 @@ def show_error(error):
         st.error("Could not reach Gemini or complete the request. Check your connection and API key, then try again.")
 
 
-def start_attempt(images=(), confirmed_text=""):
-    with st.spinner("Reading the question and checking your steps…"):
-        analysis = analyze_attempt(images, confirmed_text)
-    st.session_state.attempt_id = storage.save_attempt(
-        analysis.question, analysis.model_dump_json(), analysis.opening,
-        st.session_state.get("attempt_id"),
-    )
+@st.cache_resource
+def get_request_queue():
+    return RequestQueue()
+
+
+def submit_request(kind, task, *args, **kwargs):
+    try:
+        future = get_request_queue().submit(task, *args, **kwargs)
+    except ValueError as error:
+        show_error(error)
+    else:
+        st.session_state.pending_request = (kind, future)
+        st.rerun()
+
+
+@st.fragment(run_every=0.5)
+def show_pending_request():
+    kind, future = st.session_state.pending_request
+    if future.done():
+        st.rerun()
+    if kind == "analysis":
+        st.info("Checking your notebook…")
+    else:
+        st.info("Working on your reply…")
+
+
+def prepare_reply(analysis, history, reply, evidence, image):
+    if image:
+        photo = read_followup_photo(image)
+        if not photo.readable or not photo.transcription.strip():
+            raise ValueError("I couldn't read the new work clearly. Try a clearer photo or type the line.")
+        reply = "\n".join(filter(None, (reply, "From your photo: " + photo.transcription)))
+    feedback, evidence = coach_student(analysis, history, reply, evidence)
+    return len(history), reply, feedback, evidence
+
+
+pending = st.session_state.get("pending_request")
+if pending and pending[1].done():
+    kind, future = st.session_state.pop("pending_request")
+    try:
+        result = future.result()
+        attempt_id = st.session_state.get("attempt_id")
+        if kind == "analysis":
+            st.session_state.attempt_id = storage.save_attempt(
+                result.question, result.model_dump_json(), result.opening, attempt_id,
+            )
+        else:
+            position, reply, feedback, evidence = result
+            storage.save_reply(
+                attempt_id, position, reply, feedback.message, feedback.finished, evidence,
+            )
+    except REQUEST_ERRORS as error:
+        show_error(error)
+    except Exception:
+        st.error("The tutor couldn't finish this request. Please try again.")
+    pending = None
 
 
 try:
@@ -109,7 +161,7 @@ if active is None:
     st.session_state.pop("attempt_id", None)
 
 with st.sidebar:
-    if st.button("New attempt", type="primary", use_container_width=True):
+    if st.button("New attempt", type="primary", use_container_width=True, disabled=bool(pending)):
         st.session_state.pop("attempt_id", None)
         st.rerun()
     st.divider()
@@ -123,12 +175,12 @@ with st.sidebar:
         status = "Checked" if item["finished"] else "In progress"
         if st.button(
             f'{item["id"]} · {label}', key=f'open_{item["id"]}', use_container_width=True,
-            disabled=item["id"] == attempt_id,
+            disabled=bool(pending) or item["id"] == attempt_id,
             help=f'Attempt {item["id"]} · {status} · {item["updated_at"]} UTC',
         ):
             st.session_state.attempt_id = item["id"]
             st.rerun()
-    if active:
+    if active and not pending:
         with st.popover("Delete this chat"):
             st.write("This removes the saved attempt and all its messages from this computer.")
             if st.button("Delete saved chat"):
@@ -145,6 +197,9 @@ with st.container(key="tutor_header"):
     if active is None:
         st.write("Find the step where your maths went off track.")
 
+if pending:
+    show_pending_request()
+
 if active is None:
     with st.form("upload", clear_on_submit=False):
         st.subheader("Upload your work")
@@ -155,7 +210,7 @@ if active is None:
             accept_multiple_files=True,
             label_visibility="collapsed",
         )
-        submitted = st.form_submit_button("Check my work", type="primary")
+        submitted = st.form_submit_button("Check my work", type="primary", disabled=bool(pending))
 
     if submitted:
         if not 1 <= len(pages) <= 2:
@@ -163,12 +218,7 @@ if active is None:
         elif sum(page.size for page in pages) > 12_000_000:
             st.warning("Choose photos under 12 MB combined.")
         else:
-            try:
-                start_attempt([(page.getvalue(), page.type) for page in pages])
-            except REQUEST_ERRORS as error:
-                show_error(error)
-            else:
-                st.rerun()
+            submit_request("analysis", analyze_attempt, [(page.getvalue(), page.type) for page in pages])
     st.stop()
 
 attempt, history = active
@@ -202,28 +252,18 @@ for turn in history:
 if analysis.status == "unclear":
     with st.form("replace_unreadable"):
         replacement = st.file_uploader("Upload a clearer photo", type=["png", "jpg", "jpeg"])
-        if st.form_submit_button("Check the new photo") and replacement:
+        if st.form_submit_button("Check the new photo", disabled=bool(pending)) and replacement:
             if replacement.size > 12_000_000:
                 st.warning("Choose a photo under 12 MB.")
             else:
-                try:
-                    start_attempt([(replacement.getvalue(), replacement.type)])
-                except REQUEST_ERRORS as error:
-                    show_error(error)
-                else:
-                    st.rerun()
+                submit_request("analysis", analyze_attempt, [(replacement.getvalue(), replacement.type)])
     with st.form("clarify"):
         confirmed = st.text_area(
             "Confirm the question and your written steps",
             value="\n".join([analysis.question, *analysis.steps]).strip(),
         )
-        if st.form_submit_button("Check the confirmed text") and confirmed.strip():
-            try:
-                start_attempt(confirmed_text=confirmed.strip())
-            except REQUEST_ERRORS as error:
-                show_error(error)
-            else:
-                st.rerun()
+        if st.form_submit_button("Check the confirmed text", disabled=bool(pending)) and confirmed.strip():
+            submit_request("analysis", analyze_attempt, confirmed_text=confirmed.strip())
 else:
     if attempt["finished"]:
         st.success("Your final answer has been checked.")
@@ -231,31 +271,10 @@ else:
         reply = st.text_area("Your explanation or next line", placeholder="What did you do between these two steps?")
         with st.expander("Attach a photo"):
             page = st.file_uploader("Photo of your new work", type=["png", "jpg", "jpeg"])
-        sent = st.form_submit_button("Send reply", type="primary")
+        sent = st.form_submit_button("Send reply", type="primary", disabled=bool(pending))
     if sent and (reply.strip() or page):
         if page and page.size > 12_000_000:
             st.warning("Choose a photo under 12 MB.")
             st.stop()
-        try:
-            with st.spinner("Thinking about your reply…"):
-                latest_work = reply.strip()
-                if page:
-                    photo = read_followup_photo((page.getvalue(), page.type))
-                    if not photo.readable or not photo.transcription.strip():
-                        st.warning("I couldn't read the new work clearly. Try a clearer photo or type the line.")
-                        st.stop()
-                    latest_work = "\n".join(filter(None, (latest_work, "From your photo: " + photo.transcription)))
-                feedback, evidence = coach_student(
-                    analysis,
-                    history,
-                    latest_work,
-                    attempt["evidence"],
-                )
-                storage.save_reply(
-                    attempt_id, len(history), latest_work, feedback.message,
-                    feedback.finished, evidence,
-                )
-        except REQUEST_ERRORS as error:
-            show_error(error)
-        else:
-            st.rerun()
+        image = (page.getvalue(), page.type) if page else None
+        submit_request("reply", prepare_reply, analysis, history, reply.strip(), attempt["evidence"], image)
