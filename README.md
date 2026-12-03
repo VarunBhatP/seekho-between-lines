@@ -1,0 +1,43 @@
+# Between the Lines
+
+A Class 10 maths tutor that asks students to explain the jump between two lines of handwritten work. When the student stays stuck, it uses a small counterexample and then asks them to repair their original line.
+
+## Run locally
+
+1. Install Python 3.11 or later.
+2. Create an API key for a free-tier project in [Google AI Studio](https://aistudio.google.com/app/apikey).
+3. In PowerShell, from this project folder, run the following. Paste the key only into the masked prompt.
+
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   $env:GEMINI_API_KEY = (Get-Credential -UserName 'gemini' -Message 'Paste the Gemini API key into the password field').GetNetworkCredential().Password
+   .\.venv\Scripts\python.exe -m streamlit run app.py
+   ```
+
+   On macOS or Linux, use `python3 -m venv .venv`, install with `.venv/bin/python -m pip install -r requirements.txt`, then set `GEMINI_API_KEY` in your shell and run `.venv/bin/python -m streamlit run app.py`.
+
+Upload one or two JPG or PNG photos in page order. An internet connection and available Gemini quota are required. The photos and relevant replies are processed by the Gemini Developer API. Use sample work without identifying details for the demo.
+
+## How it works
+
+- `app.py` handles the upload, the two lines on screen, and conversation state.
+- `tutor.py` uses Gemini 3.8 Flash to transcribe the work and check transitions in order. The response identifies the focus line and an opening question. If essential writing is unclear, the app asks for a confirmed transcription.
+- Gemini 3.5 Flash-Lite drafts feedback and assesses the evidence in each reply. The internal rubric uses 2 for a valid move, 1 for partial understanding, and 0 for a misconception or a student who is stuck. It also flags uncertain judgments and whether the reply revisits the same obstacle.
+- Gemini 3.8 Flash reviews the reply if the first assessment is uncertain, the student is stuck, or a focused question leaves the same gap unresolved. It can explain an unusual valid move, give a counterexample, or break an earlier example into a smaller calculation. The student sees one tutor and one response per reply.
+- Both models use the same API key. Follow-ups send text only. Ordinary replies use one API request, and escalated replies use two.
+
+The model's diagnoses can be wrong. Test it with handwritten algebra, including valid skipped steps and ambiguous notation.
+
+## Demo
+
+Record both sessions in a video up to five minutes and replace this note with its link.
+
+Use the same starting mistake in separate sessions so viewers can see how the replies change the lesson. Write “Solve `(x - 4)² = 9`” and an attempt that expands the left side as `x² + 16`.
+
+1. **Quick understanding.** Explain that squaring means multiplying `(x - 4)(x - 4)` and that the two cross terms are missing. Rewrite the line, continue solving, and submit both solutions for a check.
+2. **Persistent confusion.** Say that squaring both terms is enough. When the tutor offers a numerical example, say which calculation is confusing. Work through the smaller calculation and return to the original line to repair it.
+
+## Libraries
+
+[Streamlit](https://streamlit.io/), [Google Gen AI SDK](https://github.com/googleapis/python-genai), [HTTPX](https://www.python-httpx.org/), and [Pydantic](https://docs.pydantic.dev/).
