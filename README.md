@@ -2,6 +2,36 @@
 
 A Class 10 maths tutor that asks students to explain the jump between two lines of handwritten work. When the student stays stuck, it uses a small counterexample and then asks them to repair their original line.
 
+## How it works
+
+### Dynamic model selection and fallback
+
+**The tutor chooses a model based on the reasoning in each reply.** Gemini 3.8 Flash reads the original notebook photo and identifies the first incorrect step. Gemini 3.5 Flash-Lite handles routine replies and privately rates the evidence in the student's response.
+
+| Evidence | What the tutor does |
+| --- | --- |
+| **2 · Valid reasoning** | Explains why the move works and lets the student continue. |
+| **1 · Partial understanding** | Asks a focused question. If the same gap persists, it hands off to Gemini 3.8 Flash. |
+| **0 · Stuck or using an incorrect rule** | Hands off to Gemini 3.8 Flash for a focused hint or a small counterexample. |
+
+**Uncertain judgments also go to Gemini 3.8 Flash** so it can check an unusual but potentially valid step. If the handwriting is unclear, the tutor asks the student to confirm it. **If Flash returns HTTP 503, the same request falls back to Flash-Lite.** Students see one tutor throughout.
+
+### Asynchronous requests with a retry queue
+
+**A background worker runs Gemini requests through an in-memory double-ended queue (`deque`).** Streamlit shows progress and prevents duplicate submissions in the same session. Jobs start in arrival order. **A timeout or temporary service failure sends the job to the back for one retry**, so jobs already waiting can go first.
+
+Each Gemini call has a **20-second transport timeout**. A job expires if it waits more than **two minutes** before starting or retrying. Restarting the app clears pending jobs. Saved chats remain in SQLite.
+
+### Saved chats and image handling
+
+**SQLite stores previous chats locally**, including transcribed steps, messages, and tutoring state. The sidebar lets students reopen or delete attempts. A student reply and its feedback are saved together, so a failed request leaves no half-written exchange.
+
+**The app saves transcripts and chat history. It does not write uploaded photo files to SQLite or disk.** Photos are handled in memory and sent to the Gemini Developer API for transcription. Students can also attach a new photo mid-chat to check updated work. Git ignores the local `chats.sqlite3` file.
+
+### Scaling beyond a local prototype
+
+`tutor.py` handles model calls, `request_queue.py` handles background jobs, and `storage.py` handles saved chats. A shared deployment could add accounts, per-user rate limits, Postgres for chat history, and a shared job queue for multiple workers.
+
 ## Run locally
 
 1. Install Python 3.11 or later.
@@ -18,25 +48,6 @@ A Class 10 maths tutor that asks students to explain the jump between two lines 
    On macOS or Linux, use `python3 -m venv .venv`, install with `.venv/bin/python -m pip install -r requirements.txt`, then run `.venv/bin/python -m streamlit run app.py`. The same `.env` setup applies.
 
 Upload one or two JPG or PNG photos in page order. An internet connection and available Gemini quota are required. The photos and relevant replies are processed by the Gemini Developer API. Use sample work without identifying details for the demo.
-
-## How it works
-
-- `app.py` handles the upload, the two lines on screen, and conversation state.
-- `tutor.py` uses Gemini 3.8 Flash to transcribe the work and check transitions in order. The response identifies the focus line and an opening question. If essential writing is unclear, the app asks for a confirmed transcription.
-- Gemini 3.5 Flash-Lite drafts feedback and assesses the evidence in each reply. The internal rubric uses 2 for a valid move, 1 for partial understanding, and 0 for a misconception or a student who is stuck. It also flags uncertain judgments and whether the reply revisits the same obstacle.
-- Gemini 3.8 Flash reviews the reply if the first assessment is uncertain, the student is stuck, or a focused question leaves the same gap unresolved. It can explain an unusual valid move, give a counterexample, or break an earlier example into a smaller calculation. The student sees one tutor and one response per reply.
-- Both models use the same API key. Ordinary typed replies use one request, and escalated replies use two. You can attach updated handwritten work during a session. Flash-Lite transcribes the new photo in one additional request, then the tutor checks that text alongside any explanation you typed.
-- If Gemini 3.8 Flash is temporarily unavailable (HTTP 503), the tutor retries that request once with Flash-Lite.
-
-The model's diagnoses can be wrong. Test it with handwritten algebra, including valid skipped steps and ambiguous notation.
-
-## Saved chats and scaling
-
-The sidebar reopens or deletes saved attempts. SQLite stores the transcription, messages, and tutoring state in the ignored local `chats.sqlite3` file. The app saves each reply and its feedback together. Photo files are processed for transcription and stay out of the database.
-
-Gemini work runs on a background thread. Streamlit polls while displaying progress and prevents duplicate submissions from the same session. The in-memory deque handles requests in arrival order and places a timed-out or temporarily unavailable job at the back for one retry. Individual Gemini calls have a 20-second transport timeout. A job that waits more than two minutes before starting or retrying expires. Pending jobs are cleared by an app restart. Completed chats remain in SQLite.
-
-The database is shared by sessions running on the same local app. For a shared deployment, add accounts and per-user access checks, move the two tables to Postgres, and apply per-user Gemini rate limits. As conversations grow, pass a summary and the most recent turns to the model. `storage.py` contains the database operations, and `tutor.py` contains the Gemini calls.
 
 ## Demo
 
