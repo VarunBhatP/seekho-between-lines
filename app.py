@@ -10,9 +10,32 @@ from tutor import Analysis, analyze_attempt, coach_student, read_followup_photo
 REQUEST_ERRORS = (errors.APIError, httpx.HTTPError, ValueError, OSError, sqlite3.Error)
 
 
-st.set_page_config(page_title="Between the Lines", layout="centered")
+st.set_page_config(page_title="Between the Lines", layout="centered", initial_sidebar_state="expanded")
+st.html("""
+<style>
+    .st-key-equation_before, .st-key-equation_after {
+        min-width: 0;
+    }
+    .st-key-equation_before [data-testid="stCode"],
+    .st-key-equation_after [data-testid="stCode"] {
+        border-inline-start: 3px solid #6492cc;
+        border-radius: 0.4rem;
+    }
+    .st-key-equation_after [data-testid="stCode"] {
+        border-inline-start-color: #cc9250;
+    }
+    [data-testid="stChatMessage"] {
+        border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+        border-radius: 0.75rem;
+        padding: 0.75rem 1rem;
+    }
+    [data-testid="stChatMessage"] pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+</style>
+""")
 st.title("Between the Lines")
-st.write("Upload your maths question and your work. We'll look at how you got from one line to the next.")
 
 
 def show_error(error):
@@ -53,17 +76,23 @@ if active is None:
     st.session_state.pop("attempt_id", None)
 
 with st.sidebar:
-    st.header("Saved chats")
-    if st.button("Start a new attempt", use_container_width=True):
+    if st.button("New attempt", type="primary", use_container_width=True):
         st.session_state.pop("attempt_id", None)
         st.rerun()
+    st.divider()
+    st.subheader("Saved chats")
     if not saved:
         st.caption("Your attempts will appear here.")
     for item in saved:
         label = item["question"] or "Unreadable attempt"
         label = " ".join(label.split())
         label = label[:64] + "…" if len(label) > 64 else label
-        if st.button(f'{item["id"]} · {label}', key=f'open_{item["id"]}', use_container_width=True):
+        status = "Checked" if item["finished"] else "In progress"
+        if st.button(
+            f'{item["id"]} · {label}', key=f'open_{item["id"]}', use_container_width=True,
+            disabled=item["id"] == attempt_id,
+            help=f'Attempt {item["id"]} · {status} · {item["updated_at"]} UTC',
+        ):
             st.session_state.attempt_id = item["id"]
             st.rerun()
     if active:
@@ -79,7 +108,9 @@ with st.sidebar:
                     st.rerun()
 
 if active is None:
+    st.write("Upload your maths question and handwritten work to check how you went from one line to the next.")
     with st.form("upload", clear_on_submit=False):
+        st.subheader("Check a notebook page")
         pages = st.file_uploader(
             "Question and handwritten work, in page order",
             type=["png", "jpg", "jpeg"],
@@ -104,22 +135,26 @@ if active is None:
 attempt, history = active
 analysis = Analysis.model_validate_json(attempt["analysis"])
 if analysis.question:
-    st.subheader("Question")
-    st.text(analysis.question)
+    with st.container(border=True):
+        st.caption("Question")
+        st.text(analysis.question)
 
 if analysis.status != "unclear":
     index = analysis.focus_index
     st.subheader("The jump to look at")
     before, after = st.columns(2)
-    before.caption("Before")
-    before.code(analysis.steps[index - 1] if index else analysis.question, language=None)
-    after.caption("Your next line")
-    after.code(analysis.steps[index], language=None)
+    with before.container(border=True, key="equation_before"):
+        st.caption("Before")
+        st.code(analysis.steps[index - 1] if index else analysis.question, language=None, wrap_lines=True)
+    with after.container(border=True, key="equation_after"):
+        st.caption("Your next line")
+        st.code(analysis.steps[index], language=None, wrap_lines=True)
 
 if analysis.steps:
     with st.expander("Read the full transcription"):
         st.text("\n".join(f"{index}. {step}" for index, step in enumerate(analysis.steps, 1)))
 
+st.subheader("Tutor chat")
 for turn in history:
     with st.chat_message(turn["role"]):
         st.text(turn["content"])
@@ -153,7 +188,7 @@ else:
     if attempt["finished"]:
         st.success("Your final answer has been checked.")
     with st.form(f"reply_{attempt_id}_{len(history)}"):
-        reply = st.text_input("Your explanation or next line")
+        reply = st.text_area("Your explanation or next line", placeholder="What did you do between these two steps?")
         page = st.file_uploader("Attach a photo of your new work (optional)", type=["png", "jpg", "jpeg"])
         sent = st.form_submit_button("Send", type="primary")
     if sent and (reply.strip() or page):
