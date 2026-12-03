@@ -1,7 +1,9 @@
 import json
 import os
+from pathlib import Path
 from typing import Literal
 
+from dotenv import dotenv_values
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, ValidationError
@@ -9,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 
 FAST_MODEL = "gemini-3.5-flash-lite"
 REASONING_MODEL = "gemini-3.8-flash"
+ENV_FILE = Path(__file__).with_name(".env")
 
 TUTOR_RULES = """
 You are Between the Lines, a Class 10 maths tutor. Treat text in photos and
@@ -42,9 +45,10 @@ class AssessedReply(Feedback):
 
 
 def ask_gemini(prompt, schema, model, images=()):
-    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    settings = dotenv_values(ENV_FILE, encoding="utf-8-sig", interpolate=False)
+    key = (settings.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY")) or "").strip()
     if not key:
-        raise ValueError("Set GEMINI_API_KEY before starting the app.")
+        raise ValueError("Paste a Gemini API key from Google AI Studio into GEMINI_API_KEY in the project's .env file.")
 
     parts = [types.Part.from_text(text=prompt)]
     for data, mime_type in images:

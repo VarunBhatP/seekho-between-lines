@@ -6,16 +6,16 @@ A Class 10 maths tutor that asks students to explain the jump between two lines 
 
 1. Install Python 3.11 or later.
 2. Create an API key for a free-tier project in [Google AI Studio](https://aistudio.google.com/app/apikey).
-3. In PowerShell, from this project folder, run the following. Paste the key only into the masked prompt.
+3. Copy `.env.example` to a file named `.env` in this folder. Open `.env` in your editor and paste the API key immediately after `GEMINI_API_KEY=`. The key is the value created in AI Studio. The Gmail password is only used to sign in to Google. Git ignores the local `.env` file.
+4. In PowerShell, from this project folder, run the following.
 
    ```powershell
    python -m venv .venv
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   $env:GEMINI_API_KEY = (Get-Credential -UserName 'gemini' -Message 'Paste the Gemini API key into the password field').GetNetworkCredential().Password
    .\.venv\Scripts\python.exe -m streamlit run app.py
    ```
 
-   On macOS or Linux, use `python3 -m venv .venv`, install with `.venv/bin/python -m pip install -r requirements.txt`, then set `GEMINI_API_KEY` in your shell and run `.venv/bin/python -m streamlit run app.py`.
+   On macOS or Linux, use `python3 -m venv .venv`, install with `.venv/bin/python -m pip install -r requirements.txt`, then run `.venv/bin/python -m streamlit run app.py`. The same `.env` setup applies.
 
 Upload one or two JPG or PNG photos in page order. An internet connection and available Gemini quota are required. The photos and relevant replies are processed by the Gemini Developer API. Use sample work without identifying details for the demo.
 
@@ -33,11 +33,11 @@ The model's diagnoses can be wrong. Test it with handwritten algebra, including 
 
 Record both sessions in a video up to five minutes and replace this note with its link.
 
-Use the same starting mistake in separate sessions so viewers can see how the replies change the lesson. Write “Solve `(x - 4)² = 9`” and an attempt that expands the left side as `x² + 16`.
+Upload the [handwritten sample](sample_images/WhatsApp%20Image%202026-12-03%20at%208.01.38%20PM.jpeg) from `sample_images`. Use it in separate sessions so viewers can see how the replies change the lesson. The sample expands `(x - 4)²` as `x² + 16` when solving `(x - 4)² = 9`.
 
 1. **Quick understanding.** Explain that squaring means multiplying `(x - 4)(x - 4)` and that the two cross terms are missing. Rewrite the line, continue solving, and submit both solutions for a check.
 2. **Persistent confusion.** Say that squaring both terms is enough. When the tutor offers a numerical example, say which calculation is confusing. Work through the smaller calculation and return to the original line to repair it.
 
 ## Libraries
 
-[Streamlit](https://streamlit.io/), [Google Gen AI SDK](https://github.com/googleapis/python-genai), [HTTPX](https://www.python-httpx.org/), and [Pydantic](https://docs.pydantic.dev/).
+[Streamlit](https://streamlit.io/), [Google Gen AI SDK](https://github.com/googleapis/python-genai), [HTTPX](https://www.python-httpx.org/), [Pydantic](https://docs.pydantic.dev/), and [python-dotenv](https://github.com/theskumar/python-dotenv).

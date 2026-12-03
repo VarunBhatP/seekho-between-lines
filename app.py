@@ -13,8 +13,11 @@ st.write("Upload your maths question and your work. We'll look at how you got fr
 
 
 def show_error(error):
-    if getattr(error, "code", None) == 429:
+    code = getattr(error, "code", None)
+    if code == 429:
         st.error("Gemini's quota or rate limit was reached. Check your Google AI Studio limits and try again later.")
+    elif code in (401, 403) or (code == 400 and "API_KEY_INVALID" in str(error)):
+        st.error("Gemini rejected the credentials or project access. Check that .env contains an API key from Google AI Studio and that the project has access to the model.")
     elif isinstance(error, ValueError):
         st.error(str(error))
     else:
