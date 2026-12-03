@@ -13,13 +13,40 @@ REQUEST_ERRORS = (errors.APIError, httpx.HTTPError, ValueError, OSError, sqlite3
 st.set_page_config(page_title="Between the Lines", layout="centered", initial_sidebar_state="expanded")
 st.html("""
 <style>
+    .st-key-tutor_header {
+        background: linear-gradient(115deg, #102a43, #174b52);
+        color: #f6fffe;
+        padding: clamp(1rem, 4vw, 2.25rem);
+        border-radius: 1.25rem;
+        margin-block: 0.5rem 1rem;
+    }
+    .st-key-tutor_header h1 {
+        color: inherit;
+        letter-spacing: -0.045em;
+        font-size: clamp(2rem, 5vw, 3.2rem);
+        line-height: 1.1;
+        padding-block: 0;
+    }
+    .st-key-tutor_header p {
+        color: #d6eeeb;
+        margin-bottom: 0;
+        font-size: 1rem;
+    }
+    .st-key-question_card [data-testid="stText"] {
+        font-size: 1.12rem;
+    }
+    .st-key-question_card [data-testid="stText"] pre,
+    .st-key-transcription [data-testid="stText"] pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
     .st-key-equation_before, .st-key-equation_after {
         min-width: 0;
     }
     .st-key-equation_before [data-testid="stCode"],
     .st-key-equation_after [data-testid="stCode"] {
-        border-inline-start: 3px solid #6492cc;
-        border-radius: 0.4rem;
+        border-inline-start: 3px solid #52a39a;
+        border-radius: 0.6rem;
     }
     .st-key-equation_after [data-testid="stCode"] {
         border-inline-start-color: #cc9250;
@@ -29,13 +56,19 @@ st.html("""
         border-radius: 0.75rem;
         padding: 0.75rem 1rem;
     }
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
+        background: color-mix(in srgb, #52a39a 10%, transparent);
+    }
+    [data-testid="stFileUploaderDropzone"] {
+        border: 1px dashed color-mix(in srgb, currentColor 32%, transparent);
+        border-radius: 0.75rem;
+    }
     [data-testid="stChatMessage"] pre {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
     }
 </style>
 """)
-st.title("Between the Lines")
 
 
 def show_error(error):
@@ -107,14 +140,20 @@ with st.sidebar:
                     st.session_state.pop("attempt_id", None)
                     st.rerun()
 
+with st.container(key="tutor_header"):
+    st.title("Between the Lines", anchor=False)
+    if active is None:
+        st.write("Find the step where your maths went off track.")
+
 if active is None:
-    st.write("Upload your maths question and handwritten work to check how you went from one line to the next.")
     with st.form("upload", clear_on_submit=False):
-        st.subheader("Check a notebook page")
+        st.subheader("Upload your work")
+        st.write("Include the question and the steps you’ve tried. You can send one or two photos.")
         pages = st.file_uploader(
             "Question and handwritten work, in page order",
             type=["png", "jpg", "jpeg"],
             accept_multiple_files=True,
+            label_visibility="collapsed",
         )
         submitted = st.form_submit_button("Check my work", type="primary")
 
@@ -135,8 +174,8 @@ if active is None:
 attempt, history = active
 analysis = Analysis.model_validate_json(attempt["analysis"])
 if analysis.question:
-    with st.container(border=True):
-        st.caption("Question")
+    with st.container(border=True, key="question_card"):
+        st.markdown("**Question**")
         st.text(analysis.question)
 
 if analysis.status != "unclear":
@@ -151,8 +190,9 @@ if analysis.status != "unclear":
         st.code(analysis.steps[index], language=None, wrap_lines=True)
 
 if analysis.steps:
-    with st.expander("Read the full transcription"):
-        st.text("\n".join(f"{index}. {step}" for index, step in enumerate(analysis.steps, 1)))
+    with st.container(key="transcription"):
+        with st.expander("Read the full transcription"):
+            st.text("\n".join(f"{index}. {step}" for index, step in enumerate(analysis.steps, 1)))
 
 st.subheader("Tutor chat")
 for turn in history:
@@ -189,8 +229,9 @@ else:
         st.success("Your final answer has been checked.")
     with st.form(f"reply_{attempt_id}_{len(history)}"):
         reply = st.text_area("Your explanation or next line", placeholder="What did you do between these two steps?")
-        page = st.file_uploader("Attach a photo of your new work (optional)", type=["png", "jpg", "jpeg"])
-        sent = st.form_submit_button("Send", type="primary")
+        with st.expander("Attach a photo"):
+            page = st.file_uploader("Photo of your new work", type=["png", "jpg", "jpeg"])
+        sent = st.form_submit_button("Send reply", type="primary")
     if sent and (reply.strip() or page):
         if page and page.size > 12_000_000:
             st.warning("Choose a photo under 12 MB.")
