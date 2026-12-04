@@ -64,6 +64,10 @@ st.html("""
         border: 1px dashed color-mix(in srgb, currentColor 32%, transparent);
         border-radius: 0.75rem;
     }
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+        margin-inline-start: clamp(0.5rem, 5vw, 3rem);
+        background: color-mix(in srgb, currentColor 5%, transparent);
+    }
     [data-testid="stChatMessage"] pre {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
@@ -95,13 +99,14 @@ def get_request_queue():
     return RequestQueue()
 
 
-def submit_request(kind, task, *args, **kwargs):
+def submit_request(kind, task, *args, preview=None, **kwargs):
     try:
         future = get_request_queue().submit(task, *args, **kwargs)
     except ValueError as error:
         show_error(error)
     else:
         st.session_state.pending_request = (kind, future)
+        st.session_state.pending_message = preview
         st.rerun()
 
 
@@ -129,6 +134,7 @@ def prepare_reply(analysis, history, reply, evidence, image):
 pending = st.session_state.get("pending_request")
 if pending and pending[1].done():
     kind, future = st.session_state.pop("pending_request")
+    st.session_state.pop("pending_message", None)
     try:
         result = future.result()
         attempt_id = st.session_state.get("attempt_id")
@@ -197,7 +203,7 @@ with st.container(key="tutor_header"):
     if active is None:
         st.write("Find the step where your maths went off track.")
 
-if pending:
+if pending and pending[0] == "analysis":
     show_pending_request()
 
 if active is None:
@@ -249,6 +255,12 @@ for turn in history:
     with st.chat_message(turn["role"]):
         st.text(turn["content"])
 
+if pending and pending[0] == "reply":
+    with st.chat_message("user"):
+        st.text(st.session_state.get("pending_message") or "Checking submitted work…")
+    with st.chat_message("assistant"):
+        show_pending_request()
+
 if analysis.status == "unclear":
     with st.form("replace_unreadable"):
         replacement = st.file_uploader("Upload a clearer photo", type=["png", "jpg", "jpeg"])
@@ -267,14 +279,23 @@ if analysis.status == "unclear":
 else:
     if attempt["finished"]:
         st.success("Your final answer has been checked.")
-    with st.form(f"reply_{attempt_id}_{len(history)}"):
-        reply = st.text_area("Your explanation or next line", placeholder="What did you do between these two steps?")
-        with st.expander("Attach a photo"):
-            page = st.file_uploader("Photo of your new work", type=["png", "jpg", "jpeg"])
-        sent = st.form_submit_button("Send reply", type="primary", disabled=bool(pending))
-    if sent and (reply.strip() or page):
+    submission = st.chat_input(
+        "Explain your step or attach a photo",
+        key=f"reply_{attempt_id}",
+        accept_file=True,
+        file_type=["png", "jpg", "jpeg"],
+        disabled=bool(pending),
+    )
+    if submission:
+        reply = submission.text.strip()
+        page = submission.files[0] if submission.files else None
         if page and page.size > 12_000_000:
             st.warning("Choose a photo under 12 MB.")
             st.stop()
-        image = (page.getvalue(), page.type) if page else None
-        submit_request("reply", prepare_reply, analysis, history, reply.strip(), attempt["evidence"], image)
+        if reply or page:
+            image = (page.getvalue(), page.type) if page else None
+            preview = "\n".join(filter(None, (reply, "Attached a photo" if page else "")))
+            submit_request(
+                "reply", prepare_reply, analysis, history, reply, attempt["evidence"], image,
+                preview=preview,
+            )
