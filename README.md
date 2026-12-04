@@ -51,7 +51,7 @@ Upload one or two JPG or PNG photos in page order. An internet connection and av
 
 ## Demo
 
-**[Download the full demo recording (MP4, 5:10)](https://github.com/VarunBhatP/seekho-between-lines/releases/download/demo-video/Between.the.Lines.-.Full.Demo.mp4).** The recording includes the webcam introduction, the captioned screen walkthrough at 2× speed, and the webcam wrap-up.
+**[Download the captioned demo (MP4, 4:21)](https://github.com/VarunBhatP/seekho-between-lines/releases/download/demo-video/Between.the.Lines.-.Captioned.Demo.mp4).** The recording includes the webcam introduction, the captioned screen walkthrough at 2× speed, and the webcam wrap-up.
 
 Upload the [handwritten sample](sample_images/WhatsApp%20Image%202026-12-03%20at%208.01.38%20PM.jpeg) from `sample_images`. Use it in separate sessions so viewers can see how the replies change the lesson. The sample expands `(x - 4)²` as `x² + 16` when solving `(x - 4)² = 9`.
 
