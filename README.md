@@ -14,7 +14,7 @@ A Class 10 maths tutor that asks students to explain the jump between two lines 
 | **1 · Partial understanding** | Asks a focused question. If the same gap persists, it hands off to Gemini 3.8 Flash. |
 | **0 · Stuck or using an incorrect rule** | Hands off to Gemini 3.8 Flash for a focused hint or a small counterexample. |
 
-**Uncertain judgments also go to Gemini 3.8 Flash** so it can check an unusual but potentially valid step. If the handwriting is unclear, the tutor asks the student to confirm it. **If Flash returns HTTP 503, the same request falls back to Flash-Lite.** Students see one tutor throughout.
+**Uncertain judgments also go to Gemini 3.8 Flash** so it can check an unusual but potentially valid step. If the handwriting is unclear, the tutor asks the student to confirm it. **If Flash times out or returns HTTP 408, 503, or 504, the same request falls back to Flash-Lite.** Students see one tutor throughout.
 
 ### Asynchronous requests with a retry queue
 

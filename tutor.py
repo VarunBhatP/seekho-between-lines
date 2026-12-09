@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from dotenv import dotenv_values
 from google import genai
 from google.genai import errors, types
@@ -90,10 +91,12 @@ def ask_gemini(prompt, schema, model, images=()):
 def ask_reasoning_model(prompt, schema, images=()):
     try:
         return ask_gemini(prompt, schema, REASONING_MODEL, images)
+    except httpx.TimeoutException:
+        pass
     except errors.APIError as error:
-        if error.code != 503:
+        if error.code not in (408, 503, 504):
             raise
-        return ask_gemini(prompt, schema, FAST_MODEL, images)
+    return ask_gemini(prompt, schema, FAST_MODEL, images)
 
 
 def analyze_attempt(images=(), confirmed_text=""):
